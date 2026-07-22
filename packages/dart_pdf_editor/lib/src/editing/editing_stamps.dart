@@ -370,7 +370,7 @@ class _StampDateTimeFormatControls extends StatelessWidget {
               'pdf-stamp-date-format-field-${controller.preferences.stampDateFormat.name}'),
           child: DropdownButtonFormField<PdfStampDateFormat>(
             key: const ValueKey('pdf-stamp-date-format'),
-            initialValue: controller.preferences.stampDateFormat,
+            value: controller.preferences.stampDateFormat,
             decoration:
                 InputDecoration(labelText: pdfL10n(context).stampDateFormat),
             items: [
@@ -392,7 +392,7 @@ class _StampDateTimeFormatControls extends StatelessWidget {
               'pdf-stamp-time-format-field-${controller.preferences.stampTimeFormat.name}'),
           child: DropdownButtonFormField<PdfStampTimeFormat>(
             key: const ValueKey('pdf-stamp-time-format'),
-            initialValue: controller.preferences.stampTimeFormat,
+            value: controller.preferences.stampTimeFormat,
             decoration:
                 InputDecoration(labelText: pdfL10n(context).stampTimeFormat),
             items: [
