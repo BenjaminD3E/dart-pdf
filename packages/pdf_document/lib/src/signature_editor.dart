@@ -7,6 +7,57 @@ part of 'editor.dart';
 typedef PdfExternalSigner = Future<Uint8List> Function(
     Uint8List signedAttributes);
 
+// ---------------------------------------------------------------------------
+// Normalisation Latin-1 (NFD → NFC précomposé, codes 0x20-0xFF)
+// ---------------------------------------------------------------------------
+
+/// Table NFD combinant → code Latin-1 précomposé.
+/// Clé = code point de la marque combinante (U+0300-U+0327) ;
+/// valeur = map lettre de base ASCII → code Latin-1 précomposé.
+const Map<int, Map<int, int>> _kCombiningPrecomposed = {
+  0x0300: {0x41: 0xC0, 0x45: 0xC8, 0x49: 0xCC, 0x4F: 0xD2, 0x55: 0xD9,
+           0x61: 0xE0, 0x65: 0xE8, 0x69: 0xEC, 0x6F: 0xF2, 0x75: 0xF9},
+  0x0301: {0x41: 0xC1, 0x45: 0xC9, 0x49: 0xCD, 0x4F: 0xD3, 0x55: 0xDA,
+           0x59: 0xDD, 0x61: 0xE1, 0x65: 0xE9, 0x69: 0xED, 0x6F: 0xF3,
+           0x75: 0xFA, 0x79: 0xFD},
+  0x0302: {0x41: 0xC2, 0x45: 0xCA, 0x49: 0xCE, 0x4F: 0xD4, 0x55: 0xDB,
+           0x61: 0xE2, 0x65: 0xEA, 0x69: 0xEE, 0x6F: 0xF4, 0x75: 0xFB},
+  0x0303: {0x41: 0xC3, 0x4E: 0xD1, 0x4F: 0xD5, 0x61: 0xE3, 0x6E: 0xF1,
+           0x6F: 0xF5},
+  0x0308: {0x41: 0xC4, 0x45: 0xCB, 0x49: 0xCF, 0x4F: 0xD6, 0x55: 0xDC,
+           0x61: 0xE4, 0x65: 0xEB, 0x69: 0xEF, 0x6F: 0xF6, 0x75: 0xFC,
+           0x79: 0xFF},
+  0x030A: {0x41: 0xC5, 0x61: 0xE5},
+  0x0327: {0x43: 0xC7, 0x63: 0xE7},
+};
+
+/// Compose les paires NFD « lettre + diacritique combinant » en leur
+/// équivalent précomposé Latin-1 (les noms issus des keystores natifs
+/// arrivent parfois décomposés). Les marques combinantes sans équivalent
+/// Latin-1 sont abandonnées.
+String normalizeLatin(String text) {
+  var needsWork = false;
+  for (final code in text.codeUnits) {
+    if (code >= 0x0300 && code <= 0x036F) {
+      needsWork = true;
+      break;
+    }
+  }
+  if (!needsWork) return text;
+  final out = <int>[];
+  for (final code in text.codeUnits) {
+    if (code >= 0x0300 && code <= 0x036F && out.isNotEmpty) {
+      final precomposed = _kCombiningPrecomposed[code]?[out.last];
+      if (precomposed != null) {
+        out[out.length - 1] = precomposed;
+      }
+      continue; // marque combinante consommée ou abandonnée
+    }
+    out.add(code);
+  }
+  return String.fromCharCodes(out);
+}
+
 /// The visible signature box drawn into a signature field's widget when
 /// signing - the two-column layout Acrobat and Bluebeam render once a
 /// field is signed: the signer's name (or a handwritten-signature image)
@@ -850,14 +901,18 @@ extension PdfSigning on PdfEditor {
   }
 
   /// A base-14 font dict (with /Widths) for the appearance's /Font resource.
+  /// Covers the full WinAnsi range 32–255 so that accented characters
+  /// (0xA0-0xFF) are measured correctly and viewers find their advance widths
+  /// in /Widths instead of falling back to MissingWidth=0.
   CosDictionary _signatureFont(PdfStandardFont font) => CosDictionary({
         'Type': const CosName('Font'),
         'Subtype': const CosName('Type1'),
         'BaseFont': CosName(font.baseFont),
         'Encoding': const CosName('WinAnsiEncoding'),
         'FirstChar': const CosInteger(32),
-        'LastChar': const CosInteger(126),
-        'Widths': CosArray([for (final width in font.widths) CosInteger(width)]),
+        'LastChar': const CosInteger(255),
+        'Widths': CosArray(
+            [for (var c = 32; c <= 255; c++) CosInteger(font.widthOf(c))]),
       });
 
   /// Font size at or below which an over-wide run (e.g. a long email with no
@@ -883,6 +938,11 @@ extension PdfSigning on PdfEditor {
     PdfTextAlign align = PdfTextAlign.left,
     bool centerVertical = false,
   }) {
+    // Compose NFD pairs (e + combining acute → é) into Latin-1 precomposed
+    // forms so the WinAnsi content stream emits the correct byte (0xE9, not
+    // two separate code points, one of which is > 0xFF and maps to space).
+    lines = [for (final line in lines) normalizeLatin(line)];
+
     final boxW = right - left, boxH = top - bottom;
     if (boxW <= 0 || boxH <= 0) return;
 

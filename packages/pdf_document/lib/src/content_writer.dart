@@ -323,6 +323,42 @@ class ContentWriter {
   }
 }
 
+/// Codes Latin-1 accentués → lettre ASCII de base pour la largeur (AFM :
+/// dans les polices base-14, la lettre accentuée a la largeur de sa base).
+const Map<int, int> kLatin1BaseLetter = {
+  0xC0: 0x41, 0xC1: 0x41, 0xC2: 0x41, 0xC3: 0x41, 0xC4: 0x41, 0xC5: 0x41,
+  0xC7: 0x43,
+  0xC8: 0x45, 0xC9: 0x45, 0xCA: 0x45, 0xCB: 0x45,
+  0xCC: 0x49, 0xCD: 0x49, 0xCE: 0x49, 0xCF: 0x49,
+  0xD1: 0x4E,
+  0xD2: 0x4F, 0xD3: 0x4F, 0xD4: 0x4F, 0xD5: 0x4F, 0xD6: 0x4F,
+  0xD9: 0x55, 0xDA: 0x55, 0xDB: 0x55, 0xDC: 0x55,
+  0xDD: 0x59,
+  0xE0: 0x61, 0xE1: 0x61, 0xE2: 0x61, 0xE3: 0x61, 0xE4: 0x61, 0xE5: 0x61,
+  0xE7: 0x63,
+  0xE8: 0x65, 0xE9: 0x65, 0xEA: 0x65, 0xEB: 0x65,
+  0xF1: 0x6E,
+  0xF2: 0x6F, 0xF3: 0x6F, 0xF4: 0x6F, 0xF5: 0x6F, 0xF6: 0x6F,
+  0xF9: 0x75, 0xFA: 0x75, 0xFB: 0x75, 0xFC: 0x75,
+  0xFD: 0x79, 0xFF: 0x79,
+};
+
+/// Largeurs AFM Helvetica pour les codes Latin-1 qui ne se déduisent pas de
+/// la lettre de base (ligatures, symboles, i accentués plus larges que i).
+/// Valeurs Helvetica ; approximation acceptable pour les autres base-14 —
+/// l'invariant /Widths == widthOf garantit l'absence de superposition.
+const Map<int, int> kLatin1FixedWidths = {
+  0xA0: 278, // espace insécable = espace
+  0xEC: 278, 0xED: 278, 0xEE: 278, 0xEF: 278, // ì í î ï (i = 222)
+  0xC6: 1000, 0xE6: 889, // Æ æ
+  0xD8: 778, 0xF8: 611, // Ø ø
+  0xDF: 611, // ß
+  0xD0: 722, 0xF0: 556, 0xDE: 667, 0xFE: 611, // Ð ð Þ þ
+  0xD7: 584, 0xF7: 584, 0xB1: 584, // × ÷ ±
+  0xB0: 400, 0xB5: 556, 0xB7: 278, // ° µ ·
+  0xAB: 556, 0xBB: 556, 0xA1: 333, 0xBF: 611, // « » ¡ ¿
+};
+
 /// AFM advance widths for Helvetica, characters 32–126, in thousandths of
 /// an em (Adobe base-14 metrics).
 const List<int> helveticaWidths = [
@@ -510,10 +546,18 @@ enum PdfStandardFont implements PdfTextFont {
   final bool isItalic;
 
   /// AFM advance width of character [code] in thousandths of an em.
+  /// Covers the full WinAnsi range 32–255 via [kLatin1BaseLetter] and
+  /// [kLatin1FixedWidths] so that the /Widths array in the signature font
+  /// dict matches what the content stream actually needs (no MissingWidth=0).
   int widthOf(int code) {
     final widths = _widths;
     if (widths == null) return _fallbackWidth;
-    return code >= 32 && code <= 126 ? widths[code - 32] : _fallbackWidth;
+    if (code >= 32 && code <= 126) return widths[code - 32];
+    final fixed = kLatin1FixedWidths[code];
+    if (fixed != null) return fixed;
+    final base = kLatin1BaseLetter[code];
+    if (base != null) return widths[base - 32];
+    return _fallbackWidth;
   }
 
   /// Advance widths for characters 32–126 (the font dict's /Widths).
