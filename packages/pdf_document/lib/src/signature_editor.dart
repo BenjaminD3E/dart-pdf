@@ -159,6 +159,16 @@ class PdfSignatureAppearance {
   final String locationLabel;
 }
 
+/// Thrown before any byte is written when the document carries a
+/// certification signature whose DocMDP transform parameters forbid any
+/// change (`/P 1`, ISO 32000-1 §12.8.2.2): adding a signature would break
+/// the certification. Document timestamps are not subject to this check.
+class CertifiedNoChangesException implements Exception {
+  @override
+  String toString() =>
+      'CertifiedNoChangesException: document certified with DocMDP P=1';
+}
+
 /// The signer details rendered into a visible signature box.
 class _SignatureText {
   const _SignatureText({this.name, this.time, this.reason, this.location});
@@ -379,6 +389,9 @@ extension PdfSigning on PdfEditor {
     int? docMdpPermissions,
     PdfSignatureAppearance? appearance,
   }) {
+    if (!docTimeStamp && _docMdpPermissionLevel() == 1) {
+      throw CertifiedNoChangesException();
+    }
     if (document.cos.isEncrypted) {
       // the signature /Contents and /ByteRange must stay unencrypted and
       // byte-patchable in the written file; encrypt-on-write would
@@ -485,6 +498,33 @@ extension PdfSigning on PdfEditor {
       saved[revision.contentsStart + 2 + i * 2] =
           hexDigits.codeUnitAt(blob[i] & 0xF);
     }
+  }
+
+  /// DocMDP permission level of the document's certification signature, or
+  /// null when the document is not certified. `/P` defaults to 2 when the
+  /// transform params omit it (ISO 32000-1 §12.8.2.2).
+  int? _docMdpPermissionLevel() {
+    final perms = document.cos.resolve(document.catalog['Perms']);
+    if (perms is! CosDictionary) return null;
+    final sig = document.cos.resolve(perms['DocMDP']);
+    if (sig is! CosDictionary) return null;
+    final refs = document.cos.resolve(sig['Reference']);
+    if (refs is CosArray) {
+      for (final raw in refs.items) {
+        final ref = document.cos.resolve(raw);
+        if (ref is! CosDictionary) continue;
+        final method = document.cos.resolve(ref['TransformMethod']);
+        if (method is CosName && method.value == 'DocMDP') {
+          final params = document.cos.resolve(ref['TransformParams']);
+          if (params is CosDictionary) {
+            final p = document.cos.resolve(params['P']);
+            if (p is CosInteger) return p.value;
+          }
+          return 2; // certification present, /P absent → normative default
+        }
+      }
+    }
+    return 2; // /Perms /DocMDP present but no exploitable Reference
   }
 
   /// Points the catalog's /Perms /DocMDP at the certifying signature, the
